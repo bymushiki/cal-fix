@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1a73e8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<title>実績直し</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0 auto;padding:12px;max-width:560px;color:#202124}
+h1{font-size:18px;margin:4px 0 10px}
+button{font-size:16px;padding:10px 14px;border-radius:8px;border:1px solid #888;background:#fff}
+.nav{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+.nav #label{flex:1;text-align:center;font-size:16px}
+h2{font-size:13px;color:#5f6368;margin:14px 0 4px}
+.ev{padding:12px;border:1px solid #ccc;border-radius:8px;margin:6px 0}
+.ev.sel{border-color:#1a73e8;background:#e8f0fe}
+.ev.allday{border-style:dashed}
+.t{color:#555;font-size:14px}
+.edit{margin:12px 0;padding:12px;border:2px solid #1a73e8;border-radius:8px}
+.row{display:flex;gap:10px;margin:8px 0}
+.row label{flex:1;font-size:13px;color:#5f6368}
+.edit input{font-size:26px;width:100%;box-sizing:border-box;padding:8px;text-align:center}
+.edit input.focus{outline:3px solid #1a73e8}
+.pv{font-size:15px;margin:4px 0;min-height:1.3em}
+.chips button{margin:4px 4px 0 0;font-size:14px;padding:6px 10px}
+.save{background:#1a73e8;color:#fff;border:0;width:100%;margin-top:12px;font-size:18px}
+#msg{color:#b00;font-size:14px;min-height:1.2em}
+#empty{color:#5f6368}
+</style>
+</head>
+<body>
+<h1>実績直し</h1>
+<div id="auth"><button id="login">Googleでログイン</button></div>
+<div id="main" hidden>
+  <div class="nav">
+    <button id="prev">◀</button><div id="label"></div><button id="next">▶</button><button id="today">今日</button>
+  </div>
+  <div id="msg"></div>
+  <div id="edit" class="edit" hidden>
+    <div id="title"></div>
+    <div class="row">
+      <label>開始<input id="st" inputmode="numeric" autocomplete="off" placeholder="830"></label>
+      <label>終了<input id="en" inputmode="numeric" autocomplete="off" placeholder="1000"></label>
+    </div>
+    <div class="pv" id="pv"></div>
+    <div class="chips" id="chips"></div>
+    <div class="chips"><button id="now">いま</button></div>
+    <button class="save" id="save">この予定だけ保存</button>
+  </div>
+  <div id="list"></div>
+</div>
+
+<script src="timeparse.js"></script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script>
+const CLIENT_ID = '190182159671-ntg6b96v9beb5kbs531frb5r4bhjno6g.apps.googleusercontent.com';
+const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+const API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,'0');
+const hm = d => pad(d.getHours())+':'+pad(d.getMinutes());
+const ymd = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const WD = '日月火水木金土';
+let token = sessionStorage.getItem('tok'), tc, events = [], sel = null, focusEl = null;
+let day = new Date(); day.setHours(0,0,0,0);
+
+function msg(t){ $('msg').textContent = t || ''; }
+function showAuth(on){ $('auth').hidden = !on; $('main').hidden = on; }
+
+function getTc(){
+  return tc = tc || google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID, scope: SCOPE,
+    callback: r => {
+      if(r.access_token){ token = r.access_token; sessionStorage.setItem('tok', token); localStorage.setItem('signedIn','1'); showAuth(false); load(); }
+      else { showAuth(true); }
+    },
+    error_callback: () => showAuth(true)
+  });
+}
+function login(silent){ getTc().requestAccessToken(silent ? {prompt:''} : {}); }
+
+async function api(url, opt={}){
+  const r = await fetch(url, {...opt, headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});
+  if(r.status === 401){ sessionStorage.removeItem('tok'); token = null; login(true); throw new Error('ログインを更新しています。もう一度操作してください'); }
+  if(!r.ok) throw new Error('エラー '+r.status);
+  return r.json();
+}
+
+async function load(){
+  if(!token) return;
+  $('label').textContent = (day.getMonth()+1)+'/'+day.getDate()+'（'+WD[day.getDay()]+'）';
+  const next = new Date(day.getTime()); next.setDate(next.getDate()+1);
+  try{
+    // singleEvents=true：繰り返し予定も1回分ずつの実体になる。実体のidにPATCHすれば「この予定だけ」
+    const j = await api(API+'?singleEvents=true&orderBy=startTime&maxResults=250&timeMin='+encodeURIComponent(day.toISOString())+'&timeMax='+encodeURIComponent(next.toISOString()));
+    events = (j.items||[]).filter(x => x.status !== 'cancelled' && x.start);
+    if(sel){ sel = events.find(x=>x.id===sel.id) || null; if(!sel) $('edit').hidden = true; }
+    msg(); render();
+  }catch(err){ msg(err.message); }
+}
+
+const isAll = ev => !!ev.start.date;
+function render(){
+  const list = $('list'); list.textContent = '';
+  const all = events.filter(isAll), timed = events.filter(e=>!isAll(e));
+  const add = (ev) => {
+    const div = document.createElement('div');
+    div.className = 'ev'+(isAll(ev)?' allday':'')+(sel&&sel.id===ev.id?' sel':'');
+    const b = document.createElement('b'); b.textContent = ev.summary || '(無題)';
+    const t = document.createElement('div'); t.className = 't';
+    t.textContent = (isAll(ev) ? '時間なし' : hm(new Date(ev.start.dateTime))+' – '+hm(new Date(ev.end.dateTime))) + (ev.recurringEventId ? '（繰り返し）' : '');
+    div.append(b, t); div.onclick = () => choose(ev); list.appendChild(div);
+  };
+  if(all.length){ const h = document.createElement('h2'); h.textContent = '時間が未設定（終日）'; list.appendChild(h); all.forEach(add); }
+  if(timed.length){ const h = document.createElement('h2'); h.textContent = '時間あり'; list.appendChild(h); timed.forEach(add); }
+  if(!events.length){ const d = document.createElement('div'); d.id = 'empty'; d.textContent = 'この日の予定はありません'; list.appendChild(d); }
+}
+
+function choose(ev){
+  sel = ev; $('edit').hidden = false; $('title').textContent = ev.summary || '(無題)';
+  if(isAll(ev)){ $('st').value = ''; $('en').value = ''; }
+  else { $('st').value = hm(new Date(ev.start.dateTime)).replace(':',''); $('en').value = hm(new Date(ev.end.dateTime)).replace(':',''); }
+  setFocus($('st')); chips(); preview(); render();
+  $('edit').scrollIntoView({block:'nearest'});
+}
+function setFocus(el){ focusEl = el; $('st').classList.toggle('focus', el===$('st')); $('en').classList.toggle('focus', el===$('en')); }
+
+function chips(){ // 他の予定の開始・終了時刻。タップで、いま選んでいる欄に入る
+  const box = $('chips'); box.textContent = '';
+  events.filter(x => x.id!==sel.id && !isAll(x)).forEach(x=>{
+    [['start','開始'],['end','終了']].forEach(([k,l])=>{
+      const t = hm(new Date(x[k].dateTime)), b = document.createElement('button');
+      b.textContent = (x.summary||'無題').slice(0,8)+' '+l+' '+t;
+      b.onclick = () => { focusEl.value = t.replace(':',''); preview(); };
+      box.appendChild(b);
+    });
+  });
+}
+function preview(){
+  const a = parseTime($('st').value), b = parseTime($('en').value);
+  $('pv').textContent = (a||'？')+' – '+(b||'？')+((a&&b&&b<=a)?'（終了は翌日）':'');
+}
+// 保存対象の日付：時間付きの予定は開始日、終日の予定は表示している日
+function baseDay(){ return isAll(sel) ? ymd(day) : ymd(new Date(sel.start.dateTime)); }
+
+async function save(){
+  const a = parseTime($('st').value), b = parseTime($('en').value);
+  if(!a || !b){ msg('開始と終了の時間を入れてください'); return; }
+  const d0 = baseDay();
+  const s = new Date(d0+'T'+a+':00');
+  const e = new Date(d0+'T'+b+':00'); if(e <= s) e.setDate(e.getDate()+1);
+  const body = { start:{dateTime:s.toISOString(), timeZone:TZ}, end:{dateTime:e.toISOString(), timeZone:TZ} };
+  if(isAll(sel)){ body.start.date = null; body.end.date = null; } // 終日 → 時間付きに変更
+  $('save').disabled = true;
+  try{
+    await api(API+'/'+encodeURIComponent(sel.id), {method:'PATCH', body:JSON.stringify(body)});
+    sel = null; $('edit').hidden = true; msg(); await load();
+  }catch(err){ msg(err.message); }
+  $('save').disabled = false;
+}
+
+function move(n){ day.setDate(day.getDate()+n); sel = null; $('edit').hidden = true; load(); }
+$('st').onfocus = () => setFocus($('st')); $('en').onfocus = () => setFocus($('en'));
+$('st').oninput = $('en').oninput = preview;
+$('now').onclick = () => { focusEl.value = hm(new Date()).replace(':',''); preview(); };
+$('save').onclick = save;
+$('prev').onclick = () => move(-1); $('next').onclick = () => move(1);
+$('today').onclick = () => { day = new Date(); day.setHours(0,0,0,0); sel = null; $('edit').hidden = true; load(); };
+$('login').onclick = () => login(false);
+// 同期は、開いたときと画面に戻ったときだけ
+document.addEventListener('visibilitychange', () => { if(!document.hidden && token) load(); });
+
+if(token){ showAuth(false); load(); }
+else if(localStorage.getItem('signedIn')){ showAuth(true); window.addEventListener('load', () => setTimeout(() => login(true), 500)); }
+else showAuth(true);
+</script>
+</body>
+</html>
