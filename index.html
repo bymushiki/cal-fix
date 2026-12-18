@@ -27,6 +27,7 @@ h2{font-size:13px;color:#5f6368;margin:14px 0 4px}
 .chips button{margin:4px 4px 0 0;font-size:14px;padding:6px 10px}
 .btns{display:flex;gap:8px;margin-top:12px}
 .save{background:#1a73e8;color:#fff;border:0;flex:1;font-size:18px}
+.more{width:100%;margin-top:10px;font-size:15px}
 .cancel{background:#d93025;color:#fff;border:0;font-size:16px;padding:0 14px}
 #msg{color:#b00;font-size:14px;min-height:1.2em}
 #empty{color:#5f6368}
@@ -49,7 +50,8 @@ h2{font-size:13px;color:#5f6368;margin:14px 0 4px}
     <div class="chips"><button id="nowS">いま→開始</button><button id="nowE">いま→終了</button></div>
     <div class="pv" id="pv"></div>
     <div class="btns"><button class="save" id="save">この予定だけ保存</button><button class="cancel" id="cancel">キャンセル</button></div>
-    <div class="chips" id="chips"></div>
+    <button class="more" id="more">他の予定の時刻から選ぶ ▼</button>
+    <div class="chips" id="chips" hidden></div>
   </div>
   <div id="list"></div>
 </div>
@@ -125,7 +127,7 @@ function choose(ev){
   sel = ev; $('edit').hidden = false; $('title').textContent = ev.summary || '(無題)';
   if(isAll(ev)){ $('st').value = ''; $('en').value = ''; }
   else { $('st').value = hm(new Date(ev.start.dateTime)).replace(':',''); $('en').value = hm(new Date(ev.end.dateTime)).replace(':',''); }
-  setFocus($('st')); chips(); preview(); render();
+  setFocus($('st')); chips(); showChips(false); preview(); render();
   $('edit').scrollIntoView({block:'nearest'});
 }
 function setFocus(el){ focusEl = el; $('st').classList.toggle('focus', el===$('st')); $('en').classList.toggle('focus', el===$('en')); }
@@ -141,6 +143,7 @@ function setStart(v){
   }
   preview();
 }
+function showChips(on){ $('chips').hidden = !on; $('more').textContent = on ? '他の予定の時刻を閉じる ▲' : '他の予定の時刻から選ぶ ▼'; }
 function chips(){ // 他の予定の開始・終了時刻。タップで、いま選んでいる欄に入る
   const box = $('chips'); box.textContent = '';
   events.filter(x => x.id!==sel.id && !isAll(x)).forEach(x=>{
@@ -185,6 +188,7 @@ const nowStr = () => hm(new Date()).replace(':','');
 $('nowS').onclick = () => setStart(nowStr());
 $('nowE').onclick = () => { $('en').value = nowStr(); preview(); };
 $('save').onclick = save;
+$('more').onclick = () => showChips($('chips').hidden);
 $('cancel').onclick = () => { sel = null; $('edit').hidden = true; msg(); render(); };
 $('prev').onclick = () => move(-1); $('next').onclick = () => move(1);
 $('today').onclick = () => { day = new Date(); day.setHours(0,0,0,0); sel = null; $('edit').hidden = true; load(); };
