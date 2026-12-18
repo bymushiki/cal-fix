@@ -49,7 +49,7 @@ h2{font-size:13px;color:#5f6368;margin:14px 0 4px}
     <div class="pv" id="pv"></div>
     <div class="btns"><button class="save" id="save">この予定だけ保存</button><button class="cancel" id="cancel">キャンセル</button></div>
     <div class="chips" id="chips"></div>
-    <div class="chips"><button id="now">いま</button></div>
+    <div class="chips"><button id="nowS">いま→開始</button><button id="nowE">いま→終了</button></div>
   </div>
   <div id="list"></div>
 </div>
@@ -130,6 +130,17 @@ function choose(ev){
 }
 function setFocus(el){ focusEl = el; $('st').classList.toggle('focus', el===$('st')); $('en').classList.toggle('focus', el===$('en')); }
 
+const DUR = 30; // 終了を補う長さ（分）。15分で動かせるようになったら15にする
+// 開始を入れる。終了が空か開始以前（＝翌日に伸びる）ときだけ、終了を開始のDUR分後にする
+function setStart(v){
+  $('st').value = v;
+  const a = parseTime(v), b = parseTime($('en').value);
+  if(a && (!b || b <= a)){
+    const m = (+a.slice(0,2)*60 + +a.slice(3) + DUR) % 1440;
+    $('en').value = String(Math.floor(m/60)).padStart(2,'0') + String(m%60).padStart(2,'0');
+  }
+  preview();
+}
 function chips(){ // 他の予定の開始・終了時刻。タップで、いま選んでいる欄に入る
   const box = $('chips'); box.textContent = '';
   events.filter(x => x.id!==sel.id && !isAll(x)).forEach(x=>{
@@ -137,10 +148,7 @@ function chips(){ // 他の予定の開始・終了時刻。タップで、い�
       const t = hm(new Date(x[k].dateTime)), b = document.createElement('button');
       b.textContent = (x.summary||'無題').slice(0,8)+' '+l+' '+t;
       b.onclick = () => {
-        if(k==='start'){ // 開始をタップ：開始＝その時刻、終了＝30分後
-          const d = new Date(x.start.dateTime);
-          $('st').value = t.replace(':',''); $('en').value = hm(new Date(d.getTime()+30*60000)).replace(':','');
-        } else focusEl.value = t.replace(':','');
+        if(k==='start') setStart(t.replace(':','')); else focusEl.value = t.replace(':','');
         preview();
       };
       box.appendChild(b);
@@ -173,7 +181,9 @@ async function save(){
 function move(n){ day.setDate(day.getDate()+n); sel = null; $('edit').hidden = true; load(); }
 $('st').onfocus = () => setFocus($('st')); $('en').onfocus = () => setFocus($('en'));
 $('st').oninput = $('en').oninput = preview;
-$('now').onclick = () => { focusEl.value = hm(new Date()).replace(':',''); preview(); };
+const nowStr = () => hm(new Date()).replace(':','');
+$('nowS').onclick = () => setStart(nowStr());
+$('nowE').onclick = () => { $('en').value = nowStr(); preview(); };
 $('save').onclick = save;
 $('cancel').onclick = () => { sel = null; $('edit').hidden = true; msg(); render(); };
 $('prev').onclick = () => move(-1); $('next').onclick = () => move(1);
