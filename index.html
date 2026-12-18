@@ -25,7 +25,9 @@ h2{font-size:13px;color:#5f6368;margin:14px 0 4px}
 .edit input.focus{outline:3px solid #1a73e8}
 .pv{font-size:15px;margin:4px 0;min-height:1.3em}
 .chips button{margin:4px 4px 0 0;font-size:14px;padding:6px 10px}
-.save{background:#1a73e8;color:#fff;border:0;width:100%;margin-top:12px;font-size:18px}
+.btns{display:flex;gap:8px;margin-top:12px}
+.save{background:#1a73e8;color:#fff;border:0;flex:1;font-size:18px}
+.cancel{font-size:16px;padding:0 14px}
 #msg{color:#b00;font-size:14px;min-height:1.2em}
 #empty{color:#5f6368}
 </style>
@@ -45,7 +47,7 @@ h2{font-size:13px;color:#5f6368;margin:14px 0 4px}
       <label>終了<input id="en" inputmode="numeric" autocomplete="off" placeholder="1000"></label>
     </div>
     <div class="pv" id="pv"></div>
-    <button class="save" id="save">この予定だけ保存</button>
+    <div class="btns"><button class="save" id="save">この予定だけ保存</button><button class="cancel" id="cancel">キャンセル</button></div>
     <div class="chips" id="chips"></div>
     <div class="chips"><button id="now">いま</button></div>
   </div>
@@ -134,7 +136,13 @@ function chips(){ // 他の予定の開始・終了時刻。タップで、い�
     [['start','開始'],['end','終了']].forEach(([k,l])=>{
       const t = hm(new Date(x[k].dateTime)), b = document.createElement('button');
       b.textContent = (x.summary||'無題').slice(0,8)+' '+l+' '+t;
-      b.onclick = () => { focusEl.value = t.replace(':',''); preview(); };
+      b.onclick = () => {
+        if(k==='start'){ // 開始をタップ：開始＝その時刻、終了＝30分後
+          const d = new Date(x.start.dateTime);
+          $('st').value = t.replace(':',''); $('en').value = hm(new Date(d.getTime()+30*60000)).replace(':','');
+        } else focusEl.value = t.replace(':','');
+        preview();
+      };
       box.appendChild(b);
     });
   });
@@ -167,6 +175,7 @@ $('st').onfocus = () => setFocus($('st')); $('en').onfocus = () => setFocus($('e
 $('st').oninput = $('en').oninput = preview;
 $('now').onclick = () => { focusEl.value = hm(new Date()).replace(':',''); preview(); };
 $('save').onclick = save;
+$('cancel').onclick = () => { sel = null; $('edit').hidden = true; msg(); render(); };
 $('prev').onclick = () => move(-1); $('next').onclick = () => move(1);
 $('today').onclick = () => { day = new Date(); day.setHours(0,0,0,0); sel = null; $('edit').hidden = true; load(); };
 $('login').onclick = () => login(false);
